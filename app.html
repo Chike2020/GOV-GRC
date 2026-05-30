@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GovGRC — Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="config.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@400;500;600;700&display=swap');
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --navy: #0a0e1a; --navy2: #111827; --navy3: #1c2333; --navy4: #253047;
+      --accent: #00d4ff; --accent2: #7c3aed; --accent3: #10b981; --accent4: #f59e0b; --accent5: #ef4444;
+      --text1: #f0f4ff; --text2: #94a3b8; --text3: #64748b;
+      --border: rgba(255,255,255,0.07); --border2: rgba(0,212,255,0.25);
+      --font-mono: 'IBM Plex Mono', monospace; --font-display: 'Syne', sans-serif;
+    }
+    body, html { background: var(--navy); font-family: var(--font-display); color: var(--text1); height: 100%; margin: 0; }
+
+    /* Loading screen */
+    #app-loading {
+      position: fixed; inset: 0; background: var(--navy);
+      display: flex; align-items: center; justify-content: center; z-index: 999;
+    }
+    .loading-spinner {
+      display: flex; flex-direction: column; align-items: center; gap: 16px;
+    }
+    .spin-ring { width: 40px; height: 40px; border: 2px solid rgba(0,212,255,0.2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #grc-app {
+      display: none; /* shown after auth check */
+      flex-direction: column; height: 100vh; overflow: hidden;
+    }
+    .topbar {
+      background: var(--navy2); border-bottom: 1px solid var(--border);
+      padding: 0 20px; height: 52px;
+      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    }
+    .topbar-brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.3px; }
+    .brand-sub { font-size: 10px; font-family: var(--font-mono); color: var(--accent); letter-spacing: 1.5px; text-transform: uppercase; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; }
+    .status-badge {
+      background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.3);
+      color: var(--accent3); font-size: 10px; font-family: var(--font-mono); padding: 3px 8px; border-radius: 4px;
+    }
+    .user-info { font-size: 11px; font-family: var(--font-mono); color: var(--text3); }
+    .org-badge {
+      font-size: 10px; font-family: var(--font-mono);
+      background: rgba(124,58,237,0.15); border: 1px solid rgba(124,58,237,0.3); color: #a78bfa;
+      padding: 3px 8px; border-radius: 4px;
+    }
+    .logout-btn {
+      background: transparent; border: 1px solid var(--border); color: var(--text3);
+      font-size: 11px; font-family: var(--font-mono); padding: 4px 10px; border-radius: 5px;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .logout-btn:hover { border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+
+    .main-layout { display: flex; flex: 1; overflow: hidden; }
+    .sidebar {
+      width: 200px; background: var(--navy2); border-right: 1px solid var(--border);
+      flex-shrink: 0; overflow-y: auto; padding: 12px 0;
+    }
+    .nav-section { padding: 0 12px 8px; font-size: 9px; font-family: var(--font-mono); color: var(--text3); letter-spacing: 1.5px; text-transform: uppercase; margin-top: 8px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+      cursor: pointer; font-size: 13px; color: var(--text2); border-left: 2px solid transparent;
+      transition: all 0.15s; margin: 0 0 1px;
+    }
+    .nav-item:hover { background: rgba(255,255,255,0.05); color: var(--text1); }
+    .nav-item.active { background: rgba(0,212,255,0.08); color: var(--accent); border-left-color: var(--accent); }
+    .nav-item i { font-size: 15px; width: 16px; }
+    .nav-badge { margin-left: auto; background: rgba(239,68,68,0.2); color: #fca5a5; font-size: 9px; font-family: var(--font-mono); padding: 1px 5px; border-radius: 3px; }
+    .nav-badge.purple { background: rgba(124,58,237,0.2); color: #c4b5fd; }
+
+    .content { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+    .page { display: none; }
+    .page.active { display: flex; flex-direction: column; gap: 16px; }
+    .page-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 4px; }
+    .page-title { font-size: 20px; font-weight: 700; letter-spacing: -0.5px; }
+    .page-sub { font-size: 12px; color: var(--text2); margin-top: 3px; font-family: var(--font-mono); }
+
+    .btn {
+      background: rgba(0,212,255,0.1); border: 1px solid rgba(0,212,255,0.3); color: var(--accent);
+      font-size: 12px; font-family: var(--font-mono); padding: 7px 14px; border-radius: 6px;
+      cursor: pointer; transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: rgba(0,212,255,0.2); border-color: var(--accent); }
+    .btn-sm { padding: 4px 10px; font-size: 11px; }
+    .btn-green { background: rgba(16,185,129,0.1); border-color: rgba(16,185,129,0.3); color: var(--accent3); }
+    .btn-green:hover { background: rgba(16,185,129,0.2); }
+    .btn-purple { background: rgba(124,58,237,0.15); border-color: rgba(124,58,237,0.4); color: #a78bfa; }
+    .btn-purple:hover { background: rgba(124,58,237,0.25); }
+    .btn-red { background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.3); color: #fca5a5; }
+
+    .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .metric-card { background: var(--navy3); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+    .metric-label { font-size: 10px; font-family: var(--font-mono); color: var(--text3); letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 6px; }
+    .metric-value { font-size: 26px; font-weight: 700; letter-spacing: -1px; line-height: 1; }
+    .metric-delta { font-size: 10px; font-family: var(--font-mono); margin-top: 4px; }
+    .delta-up { color: var(--accent3); } .delta-warn { color: var(--accent4); } .delta-down { color: var(--accent5); }
+
+    .card { background: var(--navy3); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .card-title { font-size: 13px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .card-title i { font-size: 16px; color: var(--accent); }
+
+    .framework-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .fw-card {
+      background: var(--navy4); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+      cursor: pointer; transition: all 0.15s; position: relative; overflow: hidden;
+    }
+    .fw-card:hover { border-color: rgba(255,255,255,0.15); transform: translateY(-1px); }
+    .fw-card.active-fw { border-color: var(--border2); }
+    .fw-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+    .fw-card.tier-critical::before { background: var(--accent5); }
+    .fw-card.tier-high::before { background: var(--accent4); }
+    .fw-card.tier-medium::before { background: var(--accent3); }
+    .fw-card.tier-standard::before { background: var(--text3); }
+    .fw-name { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+    .fw-desc { font-size: 10px; color: var(--text2); line-height: 1.4; margin-bottom: 8px; }
+    .fw-footer { display: flex; align-items: center; justify-content: space-between; }
+    .score-bar-wrap { flex: 1; margin-right: 8px; }
+    .score-bar-bg { height: 3px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
+    .score-bar-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; }
+    .score-pct { font-size: 11px; font-family: var(--font-mono); font-weight: 500; }
+
+    .tier-badge { font-size: 9px; font-family: var(--font-mono); padding: 2px 6px; border-radius: 3px; letter-spacing: 0.5px; text-transform: uppercase; }
+    .tier-critical { background: rgba(239,68,68,0.15); color: #fca5a5; border: 1px solid rgba(239,68,68,0.2); }
+    .tier-high { background: rgba(245,158,11,0.15); color: #fcd34d; border: 1px solid rgba(245,158,11,0.2); }
+    .tier-medium { background: rgba(16,185,129,0.15); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.2); }
+    .tier-standard { background: rgba(100,116,139,0.15); color: #94a3b8; border: 1px solid rgba(100,116,139,0.2); }
+
+    .chat-area { display: flex; flex-direction: column; background: var(--navy3); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; min-height: 380px; max-height: 520px; }
+    .chat-toolbar { background: var(--navy2); border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; }
+    .chat-toolbar-left { display: flex; align-items: center; gap: 10px; }
+    .fw-selector { background: var(--navy3); border: 1px solid var(--border); color: var(--text1); font-size: 12px; font-family: var(--font-mono); padding: 5px 10px; border-radius: 6px; outline: none; cursor: pointer; }
+    .chat-messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .msg { display: flex; gap: 10px; max-width: 90%; }
+    .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+    .msg-avatar { width: 28px; height: 28px; border-radius: 6px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+    .msg-avatar.ai { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
+    .msg-avatar.user-av { background: var(--navy4); border: 1px solid var(--border); color: var(--text2); }
+    .msg-bubble { background: var(--navy4); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; line-height: 1.6; }
+    .msg.user .msg-bubble { background: rgba(0,212,255,0.1); border-color: rgba(0,212,255,0.2); }
+    .msg-bubble .framework-tag { display: inline-block; background: rgba(124,58,237,0.15); border: 1px solid rgba(124,58,237,0.3); color: #a78bfa; font-size: 10px; font-family: var(--font-mono); padding: 1px 6px; border-radius: 3px; margin-bottom: 6px; }
+    .msg-meta { font-size: 10px; font-family: var(--font-mono); color: var(--text3); margin-top: 4px; }
+    .thinking { display: flex; gap: 4px; padding: 12px 16px; align-items: center; }
+    .thinking span { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0.4; animation: pulse 1.2s ease-in-out infinite; }
+    .thinking span:nth-child(2) { animation-delay: 0.2s; } .thinking span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes pulse { 0%,80%,100% { opacity:0.4;transform:scale(1); } 40% { opacity:1;transform:scale(1.3); } }
+    .chat-input-area { border-top: 1px solid var(--border); padding: 12px 14px; display: flex; gap: 8px; align-items: flex-end; }
+    .chat-input { flex: 1; background: var(--navy4); border: 1px solid var(--border); color: var(--text1); font-size: 13px; font-family: var(--font-display); padding: 9px 12px; border-radius: 8px; outline: none; resize: none; min-height: 38px; max-height: 80px; line-height: 1.5; }
+    .chat-input:focus { border-color: rgba(0,212,255,0.4); }
+    .send-btn { background: var(--accent); border: none; color: var(--navy); width: 38px; height: 38px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; transition: all 0.15s; flex-shrink: 0; }
+    .send-btn:hover { background: #22e4ff; transform: scale(1.05); }
+    .quick-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 8px; }
+    .chip { background: var(--navy4); border: 1px solid var(--border); color: var(--text2); font-size: 11px; font-family: var(--font-mono); padding: 4px 10px; border-radius: 20px; cursor: pointer; transition: all 0.15s; white-space: nowrap; }
+    .chip:hover { border-color: rgba(0,212,255,0.4); color: var(--accent); }
+
+    .gap-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .gap-table th { text-align: left; font-family: var(--font-mono); font-size: 10px; color: var(--text3); letter-spacing: 0.8px; text-transform: uppercase; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+    .gap-table td { padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); color: var(--text2); vertical-align: middle; }
+    .gap-table tr:last-child td { border-bottom: none; }
+    .gap-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+    .risk-pill { font-size: 10px; font-family: var(--font-mono); padding: 2px 8px; border-radius: 3px; font-weight: 500; display: inline-block; }
+    .risk-critical { background: rgba(239,68,68,0.15); color: #fca5a5; }
+    .risk-high { background: rgba(245,158,11,0.15); color: #fcd34d; }
+    .risk-medium { background: rgba(0,212,255,0.1); color: var(--accent); }
+    .risk-low { background: rgba(16,185,129,0.1); color: var(--accent3); }
+
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .dot-red { background: var(--accent5); } .dot-yellow { background: var(--accent4); } .dot-green { background: var(--accent3); } .dot-gray { background: var(--text3); }
+
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+    .timeline-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .timeline-item:last-child { border-bottom: none; }
+    .tl-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
+    .tl-body { flex: 1; } .tl-title { font-size: 12px; font-weight: 500; } .tl-meta { font-size: 10px; color: var(--text3); font-family: var(--font-mono); margin-top: 2px; }
+
+    .doc-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; cursor: pointer; transition: background 0.12s; border-bottom: 1px solid rgba(255,255,255,0.03); }
+    .doc-row:last-child { border-bottom: none; }
+    .doc-row:hover { background: rgba(255,255,255,0.04); }
+    .doc-icon { font-size: 20px; color: var(--accent); }
+    .doc-name { font-size: 12px; font-weight: 500; }
+    .doc-meta { font-size: 10px; color: var(--text3); font-family: var(--font-mono); }
+    .doc-action { margin-left: auto; }
+
+    .progress-row { margin-bottom: 10px; }
+    .progress-label { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 4px; }
+    .progress-label span:first-child { color: var(--text2); } .progress-label span:last-child { font-family: var(--font-mono); color: var(--text3); }
+    .progress-track { height: 4px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 2px; }
+
+    .alert-item { display: flex; gap: 10px; padding: 10px 12px; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
+    .alert-critical { background: rgba(239,68,68,0.08); border-left: 2px solid var(--accent5); }
+    .alert-warn { background: rgba(245,158,11,0.08); border-left: 2px solid var(--accent4); }
+    .alert-info { background: rgba(0,212,255,0.06); border-left: 2px solid var(--accent); }
+    .alert-icon { font-size: 15px; flex-shrink: 0; margin-top: 1px; }
+    .alert-text { color: var(--text2); line-height: 1.5; }
+    .alert-text strong { color: var(--text1); }
+
+    .reporting-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 12px; }
+    .reporting-row:last-child { border-bottom: none; }
+
+    .scrollable { overflow-y: auto; max-height: 320px; }
+
+    /* Team page */
+    .member-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .member-row:last-child { border-bottom: none; }
+    .member-avatar { width: 32px; height: 32px; border-radius: 8px; background: var(--navy4); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--accent); flex-shrink: 0; }
+    .member-name { font-size: 13px; font-weight: 500; }
+    .member-email { font-size: 11px; color: var(--text3); font-family: var(--font-mono); }
+    .role-badge { font-size: 10px; font-family: var(--font-mono); padding: 2px 8px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .role-admin { background: rgba(124,58,237,0.15); color: #a78bfa; border: 1px solid rgba(124,58,237,0.2); }
+    .role-member { background: rgba(100,116,139,0.15); color: #94a3b8; border: 1px solid rgba(100,116,139,0.2); }
+    .role-editor { background: rgba(0,212,255,0.1); color: var(--accent); border: 1px solid rgba(0,212,255,0.2); }
+    .role-viewer { background: rgba(16,185,129,0.1); color: var(--accent3); border: 1px solid rgba(16,185,129,0.2); }
+
+    /* Modal */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; display: none; align-items: center; justify-content: center; }
+    .modal-overlay.open { display: flex; }
+    .modal { background: var(--navy2); border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: 100%; max-width: 440px; }
+    .modal-title { font-size: 16px; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+    .modal label { display: block; font-size: 11px; font-family: var(--font-mono); color: var(--text3); letter-spacing: 0.5px; margin-bottom: 6px; text-transform: uppercase; }
+    .modal input, .modal select { width: 100%; background: var(--navy3); border: 1px solid var(--border); color: var(--text1); font-size: 13px; font-family: var(--font-display); padding: 9px 12px; border-radius: 8px; outline: none; margin-bottom: 14px; }
+    .modal input:focus, .modal select:focus { border-color: rgba(0,212,255,0.4); }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+    .modal-close { background: transparent; border: 1px solid var(--border); color: var(--text2); font-family: var(--font-mono); font-size: 12px; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+    .modal-close:hover { background: rgba(255,255,255,0.05); }
+
+    /* Settings page */
+    .settings-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .settings-row:last-child { border-bottom: none; }
+    .settings-label { font-size: 13px; font-weight: 500; }
+    .settings-sublabel { font-size: 11px; color: var(--text3); font-family: var(--font-mono); margin-top: 2px; }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 200;
+      background: var(--navy2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 16px; font-size: 12px; font-family: var(--font-mono);
+      transform: translateY(80px); opacity: 0; transition: all 0.3s;
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+    #toast.success { border-color: rgba(16,185,129,0.4); color: var(--accent3); }
+    #toast.error { border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+
+    /* Score bar colors */
+    .bar-critical { background: var(--accent5); }
+    .bar-warn { background: var(--accent4); }
+    .bar-ok { background: var(--accent3); }
+  </style>
+</head>
+<body>
+
+<!-- Loading screen -->
+<div id="app-loading">
+  <div class="loading-spinner">
+    <div class="spin-ring"></div>
+    <div style="font-size:12px;font-family:var(--font-mono);color:var(--text3);">Loading GovGRC…</div>
+  </div>
+</div>
+
+<!-- Toast notification -->
+<div id="toast"></div>
+
+<!-- Invite modal -->
+<div class="modal-overlay" id="invite-modal">
+  <div class="modal">
+    <div class="modal-title"><i class="ti ti-user-plus" style="color:var(--accent);"></i> Invite Team Member</div>
+    <label>Email Address</label>
+    <input type="email" id="invite-email" placeholder="colleague@company.com" />
+    <label>Role</label>
+    <select id="invite-role">
+      <option value="member">Member — view and comment</option>
+      <option value="editor">Editor — edit gaps and documents</option>
+      <option value="admin">Admin — full access + invite others</option>
+      <option value="viewer">Viewer — read only</option>
+    </select>
+    <div class="modal-actions">
+      <button class="modal-close" onclick="closeModal('invite-modal')">Cancel</button>
+      <button class="btn" onclick="sendInvite()"><i class="ti ti-send"></i> Send Invite Link</button>
+    </div>
+  </div>
+</div>
+
+<!-- Score edit modal -->
+<div class="modal-overlay" id="score-modal">
+  <div class="modal">
+    <div class="modal-title"><i class="ti ti-edit" style="color:var(--accent);"></i> Update Framework Score</div>
+    <input type="hidden" id="score-fw-id" />
+    <label id="score-fw-label">Framework</label>
+    <div style="margin-bottom:14px;">
+      <input type="range" id="score-range" min="0" max="100" value="0" oninput="document.getElementById('score-display').textContent=this.value+'%'" style="width:100%;margin-bottom:8px;" />
+      <div style="font-size:24px;font-weight:700;font-family:var(--font-mono);text-align:center;" id="score-display">0%</div>
+    </div>
+    <div class="modal-actions">
+      <button class="modal-close" onclick="closeModal('score-modal')">Cancel</button>
+      <button class="btn btn-green" onclick="saveScore()"><i class="ti ti-check"></i> Save Score</button>
+    </div>
+  </div>
+</div>
+
+<!-- Main app -->
+<div id="grc-app">
+  <div class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-icon"><i class="ti ti-shield-check" style="color:#fff;font-size:14px;"></i></div>
+      <div>
+        <div class="brand-name">GovGRC</div>
+        <div class="brand-sub">Federal Compliance Platform</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="org-badge" id="org-name-badge">Loading…</span>
+      <span class="status-badge" id="active-fw-badge">● 0 frameworks</span>
+      <span class="user-info" id="user-display">Loading…</span>
+      <button class="logout-btn" onclick="doLogout()"><i class="ti ti-logout" style="font-size:12px;"></i> Sign out</button>
+    </div>
+  </div>
+
+  <div class="main-layout">
+    <div class="sidebar">
+      <div class="nav-section">Navigation</div>
+      <div class="nav-item active" onclick="showPage('dashboard')"><i class="ti ti-layout-dashboard"></i>Dashboard</div>
+      <div class="nav-item" onclick="showPage('frameworks')"><i class="ti ti-books"></i>Frameworks</div>
+      <div class="nav-item" onclick="showPage('assistant')"><i class="ti ti-message-chatbot"></i>AI Advisor<span class="nav-badge purple">AI</span></div>
+      <div class="nav-item" onclick="showPage('gaps')"><i class="ti ti-list-check"></i>Gap Analysis</div>
+      <div class="nav-item" onclick="showPage('docs')"><i class="ti ti-file-text"></i>Documents</div>
+
+      <div class="nav-section" style="margin-top:12px;">Monitoring</div>
+      <div class="nav-item" onclick="showPage('alerts')"><i class="ti ti-bell"></i>Alerts<span class="nav-badge" id="alert-badge">0</span></div>
+      <div class="nav-item" onclick="showPage('reporting')"><i class="ti ti-chart-bar"></i>Reporting</div>
+
+      <div class="nav-section" style="margin-top:12px;">Quick Ask</div>
+      <div class="nav-item" onclick="showPage('assistant');setFw('CMMC 2.0')"><i class="ti ti-shield" style="font-size:13px;"></i><span style="font-size:11px;">CMMC 2.0</span></div>
+      <div class="nav-item" onclick="showPage('assistant');setFw('NIST 800-171')"><i class="ti ti-lock" style="font-size:13px;"></i><span style="font-size:11px;">NIST 800-171</span></div>
+      <div class="nav-item" onclick="showPage('assistant');setFw('DFARS')"><i class="ti ti-file-invoice" style="font-size:13px;"></i><span style="font-size:11px;">DFARS</span></div>
+      <div class="nav-item" onclick="showPage('assistant');setFw('ITAR / EAR')"><i class="ti ti-world" style="font-size:13px;"></i><span style="font-size:11px;">ITAR / EAR</span></div>
+
+      <div class="nav-section" style="margin-top:12px;">Account</div>
+      <div class="nav-item" id="nav-team" onclick="showPage('team')"><i class="ti ti-users"></i>Team</div>
+      <div class="nav-item" onclick="showPage('settings')"><i class="ti ti-settings"></i>Settings</div>
+    </div>
+
+    <div class="content">
+
+      <!-- DASHBOARD -->
+      <div class="page active" id="page-dashboard">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Compliance Overview</div>
+            <div class="page-sub" id="dash-sub">Loading data…</div>
+          </div>
+          <button class="btn" onclick="askQuestion('Run a full compliance assessment for my organization across all active frameworks and show me the critical gaps I need to address first')"><i class="ti ti-refresh"></i>Run Assessment ↗</button>
+        </div>
+        <div class="metric-grid">
+          <div class="metric-card">
+            <div class="metric-label">Overall Score</div>
+            <div class="metric-value" id="metric-score" style="color:var(--accent4);">—</div>
+            <div class="metric-delta" id="metric-score-sub">Across all frameworks</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Frameworks Active</div>
+            <div class="metric-value" id="metric-fw" style="color:var(--accent3);">—</div>
+            <div class="metric-delta delta-up" id="metric-fw-sub">Total monitored</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Open Gaps</div>
+            <div class="metric-value" id="metric-gaps" style="color:var(--accent5);">—</div>
+            <div class="metric-delta delta-down" id="metric-gaps-sub">Across all frameworks</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">Critical Gaps</div>
+            <div class="metric-value" id="metric-critical" style="color:var(--accent);">—</div>
+            <div class="metric-delta delta-warn" id="metric-critical-sub">Immediate attention</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title"><i class="ti ti-alert-triangle"></i>Critical & High Priority Gaps</div>
+            <div id="dash-gaps-list"><div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No gaps recorded yet. Add gaps in the Gap Analysis page.</div></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i class="ti ti-chart-donut"></i>Framework Health</div>
+            <div id="dash-fw-health"><div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No frameworks scored yet.</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FRAMEWORKS -->
+      <div class="page" id="page-frameworks">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Framework Library</div>
+            <div class="page-sub">Click any card to open AI Advisor · Click score to update</div>
+          </div>
+          <button class="btn btn-green" onclick="askQuestion('Which federal compliance frameworks should a new DoD contractor prioritize, and in what order should they be implemented?')"><i class="ti ti-brain"></i>Prioritize ↗</button>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><i class="ti ti-military-rank"></i>DoD / Defense Contracting</div>
+          <div class="framework-grid" id="fw-dod"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-building-government"></i>Federal IT Security</div>
+          <div class="framework-grid" id="fw-federal_it"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-world"></i>Export Controls & Data</div>
+          <div class="framework-grid" id="fw-export"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-certificate"></i>Additional Frameworks</div>
+          <div class="framework-grid" id="fw-additional"></div>
+        </div>
+      </div>
+
+      <!-- AI ASSISTANT -->
+      <div class="page" id="page-assistant">
+        <div class="page-header">
+          <div>
+            <div class="page-title">AI Compliance Advisor</div>
+            <div class="page-sub">Powered by Claude · Expert guidance on all federal frameworks</div>
+          </div>
+        </div>
+        <div class="chat-area">
+          <div class="chat-toolbar">
+            <div class="chat-toolbar-left">
+              <span style="font-size:11px;font-family:var(--font-mono);color:var(--text3);">Framework:</span>
+              <select class="fw-selector" id="fw-selector" onchange="changeFw()">
+                <option>All Frameworks</option>
+                <option>CMMC 2.0</option>
+                <option>NIST 800-171</option>
+                <option>DFARS</option>
+                <option>FISMA / RMF</option>
+                <option>FedRAMP</option>
+                <option>ITAR / EAR</option>
+                <option>CUI Program</option>
+                <option>NIST 800-53</option>
+                <option>FAR Part 52</option>
+                <option>Section 508</option>
+                <option>NIST CSF 2.0</option>
+                <option>HIPAA</option>
+                <option>SOC 2</option>
+                <option>ISO 27001</option>
+                <option>TSA Directives</option>
+              </select>
+            </div>
+            <button class="btn btn-sm btn-purple" onclick="askQuestion('Generate a comprehensive compliance gap assessment report for a DoD contractor covering CMMC 2.0, NIST 800-171, DFARS, CUI Program, and ITAR requirements. Include priority rankings and remediation roadmap.')"><i class="ti ti-report"></i>Full Report ↗</button>
+          </div>
+          <div class="chat-messages" id="chat-messages"></div>
+          <div class="quick-chips" id="quick-chips">
+            <div class="chip" onclick="askQuestion('Do we need CMMC Level 2 or Level 3? How do I determine the right level for our DoD contract?')">CMMC level determination</div>
+            <div class="chip" onclick="askQuestion('Walk me through calculating our SPRS score under NIST 800-171 and what we need to submit to SPRS.')">Calculate SPRS score</div>
+            <div class="chip" onclick="askQuestion('We have foreign national employees in our engineering team. What ITAR deemed export controls apply and how do we set up a Technology Control Plan?')">ITAR deemed exports</div>
+            <div class="chip" onclick="askQuestion('What DFARS clauses should I review in my new DoD contract and what are my 72-hour incident reporting obligations?')">DFARS clause review</div>
+            <div class="chip" onclick="askQuestion('How do I mark CUI documents and emails correctly under 32 CFR Part 2002? Give me specific marking examples.')">CUI marking guide</div>
+          </div>
+          <div class="chat-input-area">
+            <textarea class="chat-input" id="chat-input" placeholder="Ask about any compliance framework…" rows="1" onkeydown="handleKey(event)"></textarea>
+            <button class="send-btn" onclick="sendChat()"><i class="ti ti-send"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- GAP ANALYSIS -->
+      <div class="page" id="page-gaps">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Gap Analysis</div>
+            <div class="page-sub" id="gaps-sub">Loading gaps…</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-green" onclick="showAddGapModal()"><i class="ti ti-plus"></i>Add Gap</button>
+            <button class="btn btn-purple" onclick="askQuestion('Generate a detailed gap analysis report. For each gap, provide: the control reference, risk level, estimated remediation effort, recommended solution, and timeline. Prioritize by risk.')"><i class="ti ti-download"></i>Export ↗</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-list-details"></i>Open Gaps — Priority Queue</div>
+          <div class="scrollable">
+            <table class="gap-table">
+              <thead><tr><th>Control</th><th>Framework</th><th>Gap</th><th>Risk</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="gaps-tbody"><tr><td colspan="6" style="color:var(--text3);font-family:var(--font-mono);font-size:11px;padding:16px;">No gaps yet. Click "Add Gap" to record your first compliance gap.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- DOCUMENTS -->
+      <div class="page" id="page-docs">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Document Center</div>
+            <div class="page-sub">AI-generated compliance artifacts · SSPs, POA&Ms, policies, reports</div>
+          </div>
+          <button class="btn btn-green" onclick="askQuestion('What compliance documents should a DoD contractor have in their library? List all required artifacts for CMMC Level 2, DFARS, FISMA Moderate, FedRAMP, CUI Program, and ITAR compliance with a brief description of each.')"><i class="ti ti-plus"></i>Generate Doc ↗</button>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title"><i class="ti ti-file-check"></i>Required Artifacts — CMMC/800-171</div>
+            <div class="doc-row" onclick="askQuestion('Draft a System Security Plan (SSP) outline for a CMMC Level 2 / NIST 800-171 system. Include all required sections: system overview, authorization boundary, asset inventory, CUI data flows, and control implementation statements for all 14 domains.')">
+              <i class="ti ti-file-text doc-icon"></i>
+              <div><div class="doc-name">System Security Plan (SSP)</div><div class="doc-meta">CMMC L2 / 800-171 · Template</div></div>
+              <div class="doc-action"><span class="risk-pill risk-high">Generate ↗</span></div>
+            </div>
+            <div class="doc-row" onclick="askQuestion('Help me build a Plan of Action and Milestones (POA&M) for our NIST 800-171 gaps. Format it with columns for: Control ID, Gap Description, Risk Level, Corrective Action, Responsible Party, and Target Completion Date.')">
+              <i class="ti ti-list-check doc-icon"></i>
+              <div><div class="doc-name">POA&M — NIST 800-171</div><div class="doc-meta">Based on your open gaps</div></div>
+              <div class="doc-action"><span class="risk-pill risk-medium">Generate ↗</span></div>
+            </div>
+            <div class="doc-row" onclick="askQuestion('Draft an Incident Response Plan for DFARS 252.204-7012 compliance. Include: scope, roles and responsibilities, incident classification, the 72-hour DoD reporting procedure using DIBNet, evidence preservation requirements, and lessons learned process.')">
+              <i class="ti ti-shield-check doc-icon"></i>
+              <div><div class="doc-name">Incident Response Plan</div><div class="doc-meta">DFARS 7012 aligned</div></div>
+              <div class="doc-action"><span class="risk-pill risk-medium">Generate ↗</span></div>
+            </div>
+            <div class="doc-row" onclick="askQuestion('Create a security awareness training outline that satisfies CMMC AT-2, NIST 800-171 3.2.1 and 3.2.2. Include: training topics, delivery methods, frequency, completion tracking, and role-based modules for IT staff and privileged users.')">
+              <i class="ti ti-school doc-icon"></i>
+              <div><div class="doc-name">Security Awareness Training Plan</div><div class="doc-meta">CMMC AT-2 template</div></div>
+              <div class="doc-action"><span class="risk-pill risk-low">Generate ↗</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i class="ti ti-world" style="color:var(--accent);font-size:16px;"></i>Export Control & CUI</div>
+            <div class="doc-row" onclick="askQuestion('Draft a Technology Control Plan (TCP) for ITAR compliance. We are a defense contractor with foreign national employees. Include: scope, CUI/CTI asset list, foreign national access controls, IT system controls, physical security procedures, training requirements, and incident response.')">
+              <i class="ti ti-file-certificate doc-icon"></i>
+              <div><div class="doc-name">Technology Control Plan (TCP)</div><div class="doc-meta">ITAR compliance</div></div>
+              <div class="doc-action"><span class="risk-pill risk-critical">Generate ↗</span></div>
+            </div>
+            <div class="doc-row" onclick="askQuestion('Create a CUI Handling Policy for our organization under 32 CFR Part 2002. Cover: CUI identification, marking requirements for documents and emails, storage and transmission requirements, destruction procedures, training requirements, and incident reporting.')">
+              <i class="ti ti-file-lock doc-icon"></i>
+              <div><div class="doc-name">CUI Handling Policy</div><div class="doc-meta">32 CFR 2002</div></div>
+              <div class="doc-action"><span class="risk-pill risk-high">Generate ↗</span></div>
+            </div>
+            <div class="doc-row" onclick="askQuestion('Generate a VPAT 2.5 508 Edition outline for our federal web application. What sections are required, how do I assign conformance levels, and what criteria should I test first?')">
+              <i class="ti ti-accessible doc-icon"></i>
+              <div><div class="doc-name">VPAT 2.5 — Section 508</div><div class="doc-meta">Federal application</div></div>
+              <div class="doc-action"><span class="risk-pill risk-low">Generate ↗</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-robot"></i>AI Document Generation</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+            <button class="btn btn-sm btn-green" style="justify-content:center;" onclick="askQuestion('Draft a complete CMMC Level 2 System Security Plan (SSP) template with all required sections and example control implementation statements for the Access Control (AC) domain.')"><i class="ti ti-file-plus"></i>Generate SSP</button>
+            <button class="btn btn-sm btn-purple" style="justify-content:center;" onclick="askQuestion('Create a DFARS 252.204-7012 Cyber Incident Response procedure covering the 72-hour reporting requirement to DoD via DIBNet, evidence preservation for 90 days, and malware sample submission requirements.')"><i class="ti ti-shield"></i>IR Procedure</button>
+            <button class="btn btn-sm" style="justify-content:center;" onclick="askQuestion('Build a CUI Program implementation roadmap for a 200-person defense contractor. Include: Month 1-2 foundation tasks, Month 3-4 training and marking rollout, Month 5-6 system controls, and ongoing maintenance schedule.')"><i class="ti ti-map"></i>CUI Roadmap</button>
+            <button class="btn btn-sm" style="justify-content:center;" onclick="askQuestion('Draft a NIST 800-171 POA&M template with the most common gaps for DoD contractors. Include example entries for MFA gaps, audit logging, vulnerability scanning, and CUI encryption with realistic remediation timelines.')"><i class="ti ti-list-check"></i>POA&M Template</button>
+            <button class="btn btn-sm btn-green" style="justify-content:center;" onclick="askQuestion('Create a CMMC Level 2 pre-assessment readiness checklist organized by the 14 NIST 800-171 domains. For each domain, list the 3 most critical requirements a C3PAO will verify and common gaps to fix before the assessment.')"><i class="ti ti-checklist"></i>CMMC Readiness</button>
+            <button class="btn btn-sm btn-purple" style="justify-content:center;" onclick="askQuestion('Generate a government contractor new employee security onboarding checklist that covers: CMMC awareness, CUI handling, ITAR deemed export rules, DFARS incident reporting obligations, and acceptable use policy requirements.')"><i class="ti ti-user-check"></i>Onboarding Pack</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ALERTS -->
+      <div class="page" id="page-alerts">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Compliance Alerts</div>
+            <div class="page-sub" id="alerts-sub">Derived from your open gaps</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-bell-ringing"></i>Active Alerts</div>
+          <div id="alerts-list"><div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No active alerts. Alerts are generated from critical and high-risk gaps.</div></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-clock"></i>Upcoming Gap Deadlines</div>
+          <div id="deadlines-list"><div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No upcoming deadlines. Set due dates on gaps to track them here.</div></div>
+        </div>
+      </div>
+
+      <!-- REPORTING -->
+      <div class="page" id="page-reporting">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Compliance Reporting</div>
+            <div class="page-sub">Executive, board, and regulatory reporting</div>
+          </div>
+          <button class="btn btn-purple" onclick="generateBoardReport()"><i class="ti ti-presentation"></i>Board Report ↗</button>
+        </div>
+        <div class="metric-grid" id="reporting-metrics">
+          <div class="metric-card"><div class="metric-label">DoD Readiness</div><div class="metric-value" id="rep-dod" style="color:var(--accent4);">—</div><div class="metric-delta">CMMC + DFARS + 800-171</div></div>
+          <div class="metric-card"><div class="metric-label">Export Compliance</div><div class="metric-value" id="rep-export" style="color:var(--accent5);">—</div><div class="metric-delta">ITAR / EAR / CUI</div></div>
+          <div class="metric-card"><div class="metric-label">Federal IT</div><div class="metric-value" id="rep-federal" style="color:var(--accent3);">—</div><div class="metric-delta">FISMA + FedRAMP</div></div>
+          <div class="metric-card"><div class="metric-label">Additional</div><div class="metric-value" id="rep-other" style="color:var(--accent3);">—</div><div class="metric-delta">SOC 2, ISO, CSF</div></div>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title"><i class="ti ti-report"></i>Quick Reports</div>
+            <div class="doc-row" onclick="askQuestion('Generate a CMMC Level 2 readiness assessment report. Show current compliance percentage per domain, identify the top gaps that would cause C3PAO findings, and provide a 90-day remediation roadmap.')"><i class="ti ti-file-analytics doc-icon"></i><div><div class="doc-name">CMMC Readiness Assessment</div><div class="doc-meta">C3PAO pre-assessment</div></div></div>
+            <div class="doc-row" onclick="askQuestion('Create a NIST 800-171 DoD Assessment report in the format required for SPRS submission. Include all 110 requirements with Met/Partially Met/Not Met status and the calculated SPRS score with point breakdown.')"><i class="ti ti-file-analytics doc-icon"></i><div><div class="doc-name">NIST 800-171 Assessment</div><div class="doc-meta">SPRS submission ready</div></div></div>
+            <div class="doc-row" onclick="askQuestion('Write an executive summary of our current export control compliance posture. Highlight ITAR gaps, risk exposure from foreign national access, and recommended remediation timeline and costs.')"><i class="ti ti-file-analytics doc-icon"></i><div><div class="doc-name">Export Control Risk Summary</div><div class="doc-meta">ITAR/EAR executive brief</div></div></div>
+            <div class="doc-row" onclick="askQuestion('Generate a FedRAMP Continuous Monitoring monthly report summary. Cover: vulnerability scan results, POA&M aging, significant change notifications, and monthly operational visibility items required by the agency AO.')"><i class="ti ti-file-analytics doc-icon"></i><div><div class="doc-name">FedRAMP ConMon Report</div><div class="doc-meta">Moderate baseline · Monthly</div></div></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i class="ti ti-chart-donut"></i>Compliance by Category</div>
+            <div id="category-breakdown"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TEAM -->
+      <div class="page" id="page-team">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Team</div>
+            <div class="page-sub" id="team-sub">Manage your organization's members</div>
+          </div>
+          <button class="btn" id="invite-btn" onclick="openModal('invite-modal')"><i class="ti ti-user-plus"></i>Invite Member</button>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title"><i class="ti ti-users"></i>Members</div>
+            <div id="members-list"><div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">Loading…</div></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i class="ti ti-mail"></i>Pending Invitations</div>
+            <div id="invitations-list"><div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No pending invites.</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div class="page" id="page-settings">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Settings</div>
+            <div class="page-sub">Organization and account configuration</div>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title"><i class="ti ti-building"></i>Organization</div>
+            <div class="settings-row">
+              <div><div class="settings-label">Name</div><div class="settings-sublabel" id="s-org-name">—</div></div>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-label">Plan</div><div class="settings-sublabel" id="s-org-plan">—</div></div>
+              <span class="role-badge role-admin" id="s-plan-badge">Starter</span>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-label">Organization ID</div><div class="settings-sublabel" id="s-org-id" style="font-size:10px;">—</div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><i class="ti ti-user-circle"></i>Your Account</div>
+            <div class="settings-row">
+              <div><div class="settings-label">Name</div><div class="settings-sublabel" id="s-user-name">—</div></div>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-label">Email</div><div class="settings-sublabel" id="s-user-email">—</div></div>
+            </div>
+            <div class="settings-row">
+              <div><div class="settings-label">Role</div><div class="settings-sublabel" id="s-user-role">—</div></div>
+              <span class="role-badge role-admin" id="s-role-badge">Admin</span>
+            </div>
+            <div style="margin-top:12px;">
+              <button class="btn btn-red btn-sm" onclick="doLogout()"><i class="ti ti-logout"></i>Sign Out</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="ti ti-api"></i>AI Configuration</div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-label">Claude AI Advisor</div>
+              <div class="settings-sublabel">Powered by Claude via Supabase Edge Function</div>
+            </div>
+            <span class="status-badge" id="ai-status">Checking…</span>
+          </div>
+          <div class="settings-row">
+            <div>
+              <div class="settings-label">Edge Function Endpoint</div>
+              <div class="settings-sublabel" id="s-edge-url" style="font-size:10px;word-break:break-all;">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main-layout -->
+</div><!-- /grc-app -->
+
+<!-- Add Gap Modal -->
+<div class="modal-overlay" id="add-gap-modal">
+  <div class="modal">
+    <div class="modal-title"><i class="ti ti-list-check" style="color:var(--accent);"></i> Add Compliance Gap</div>
+    <label>Control ID (e.g. IA-2(1))</label>
+    <input type="text" id="gap-control" placeholder="IA-2(1)" />
+    <label>Framework</label>
+    <select id="gap-framework">
+      <option>CMMC 2.0</option><option>NIST 800-171</option><option>DFARS</option>
+      <option>FISMA / RMF</option><option>FedRAMP</option><option>ITAR / EAR</option>
+      <option>CUI Program</option><option>NIST 800-53</option><option>Section 508</option>
+      <option>HIPAA</option><option>SOC 2</option><option>ISO 27001</option>
+    </select>
+    <label>Gap Description</label>
+    <input type="text" id="gap-desc" placeholder="MFA not deployed on 3 legacy systems" />
+    <label>Risk Level</label>
+    <select id="gap-risk">
+      <option value="critical">Critical</option>
+      <option value="high">High</option>
+      <option value="medium" selected>Medium</option>
+      <option value="low">Low</option>
+    </select>
+    <label>Due Date (optional)</label>
+    <input type="date" id="gap-due" />
+    <div class="modal-actions">
+      <button class="modal-close" onclick="closeModal('add-gap-modal')">Cancel</button>
+      <button class="btn btn-green" onclick="addGap()"><i class="ti ti-plus"></i> Add Gap</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ====================================================
+// State
+// ====================================================
+const cfg = window.GOVGRC_CONFIG;
+const { createClient } = supabase;
+const sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+
+let user = null, profile = null, org = null;
+let frameworks = [], gaps = [], members = [], invitations = [];
+let chatHistory = [];
+let aiLoading = false;
+
+// ====================================================
+// Init
+// ====================================================
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { window.location = 'index.html'; return; }
+  user = session.user;
+
+  try {
+    await loadProfile();
+    if (!org) {
+      // Profile exists but no org yet — send back to onboarding
+      window.location = 'index.html';
+      return;
+    }
+    await Promise.all([loadFrameworks(), loadGaps(), loadMembers(), loadInvitations()]);
+  } catch (e) {
+    console.error('Init error:', e);
+  }
+
+  renderAll();
+  document.getElementById('app-loading').style.display = 'none';
+  document.getElementById('grc-app').style.display = 'flex';
+  initChat();
+  checkAiStatus();
+}
+
+async function loadProfile() {
+  const { data, error } = await sb.from('profiles').select('*, organizations(*)').eq('id', user.id).single();
+  if (data) { profile = data; org = data.organizations; }
+}
+
+async function loadFrameworks() {
+  if (!org) return;
+  const { data } = await sb.from('frameworks').select('*').eq('org_id', org.id).order('name');
+  if (data) frameworks = data;
+}
+
+async function loadGaps() {
+  if (!org) return;
+  const { data } = await sb.from('gaps').select('*').eq('org_id', org.id)
+    .neq('status', 'closed').order('created_at', { ascending: false });
+  if (data) gaps = data;
+}
+
+async function loadMembers() {
+  if (!org) return;
+  const { data } = await sb.from('profiles').select('*').eq('org_id', org.id);
+  if (data) members = data;
+}
+
+async function loadInvitations() {
+  if (!org || !isAdmin()) return;
+  const { data } = await sb.from('invitations').select('*').eq('org_id', org.id).eq('accepted', false);
+  if (data) invitations = data;
+}
+
+function isAdmin() { return profile?.role === 'admin'; }
+
+// ====================================================
+// Render
+// ====================================================
+function renderAll() {
+  renderTopbar();
+  renderDashboard();
+  renderFrameworksPage();
+  renderGapsPage();
+  renderAlertsPage();
+  renderReportingPage();
+  renderTeamPage();
+  renderSettingsPage();
+}
+
+function renderTopbar() {
+  const name = profile?.full_name || user?.email?.split('@')[0] || 'User';
+  const role = profile?.role || 'member';
+  document.getElementById('user-display').textContent = `${name} · ${role.charAt(0).toUpperCase() + role.slice(1)}`;
+  document.getElementById('org-name-badge').textContent = org?.name || 'No Org';
+  document.getElementById('active-fw-badge').textContent = `● ${frameworks.filter(f => f.active).length} frameworks active`;
+  // Show/hide team nav for admins only
+  if (!isAdmin()) document.getElementById('nav-team').style.display = 'none';
+}
+
+function renderDashboard() {
+  const active = frameworks.filter(f => f.active);
+  const avgScore = active.length ? Math.round(active.reduce((a, f) => a + f.score, 0) / active.length) : 0;
+  const openGaps = gaps.length;
+  const criticalGaps = gaps.filter(g => g.risk_level === 'critical').length;
+
+  document.getElementById('metric-score').textContent = avgScore + '%';
+  document.getElementById('metric-score').style.color = scoreColor(avgScore);
+  document.getElementById('metric-fw').textContent = active.length;
+  document.getElementById('metric-gaps').textContent = openGaps;
+  document.getElementById('metric-critical').textContent = criticalGaps;
+  document.getElementById('dash-sub').textContent = `${active.length} frameworks monitored · ${openGaps} open gaps`;
+
+  // Top gaps
+  const topGaps = [...gaps]
+    .sort((a, b) => riskOrder(a.risk_level) - riskOrder(b.risk_level))
+    .slice(0, 5);
+  const gapsEl = document.getElementById('dash-gaps-list');
+  if (topGaps.length === 0) {
+    gapsEl.innerHTML = '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No open gaps. Add gaps in the Gap Analysis page.</div>';
+  } else {
+    gapsEl.innerHTML = topGaps.map(g => `
+      <div class="timeline-item">
+        <div class="tl-dot" style="background:${riskDotColor(g.risk_level)};"></div>
+        <div class="tl-body">
+          <div class="tl-title">${esc(g.description)}</div>
+          <div class="tl-meta">${esc(g.framework)} · ${g.control_id || '—'} · ${g.status}</div>
+        </div>
+      </div>`).join('');
+  }
+
+  // Framework health bars
+  const healthEl = document.getElementById('dash-fw-health');
+  const scored = active.filter(f => f.score > 0).sort((a, b) => a.score - b.score);
+  if (scored.length === 0) {
+    healthEl.innerHTML = '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No frameworks scored yet. Update scores in the Frameworks page.</div>';
+  } else {
+    healthEl.innerHTML = scored.map(f => `
+      <div class="progress-row">
+        <div class="progress-label"><span>${esc(f.name)}</span><span>${f.score}%</span></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${f.score}%;background:${scoreColor(f.score)};"></div></div>
+      </div>`).join('');
+  }
+}
+
+function renderFrameworksPage() {
+  const cats = { dod: 'fw-dod', federal_it: 'fw-federal_it', export: 'fw-export', additional: 'fw-additional' };
+  for (const [cat, elId] of Object.entries(cats)) {
+    const el = document.getElementById(elId);
+    const fws = frameworks.filter(f => f.category === cat);
+    if (!el) continue;
+    el.innerHTML = fws.map(f => {
+      const col = scoreColor(f.score);
+      return `<div class="fw-card tier-${f.tier}">
+        <div class="fw-name">${esc(f.name)}</div>
+        <div class="fw-desc">${esc(f.description || '')}</div>
+        <div class="fw-footer">
+          <div class="score-bar-wrap"><div class="score-bar-bg"><div class="score-bar-fill" style="width:${f.score}%;background:${col};"></div></div></div>
+          <span class="score-pct" style="color:${col};cursor:pointer;" onclick="openScoreModal('${f.id}','${esc(f.name)}',${f.score})">${f.score}%</span>
+        </div>
+        <div style="margin-top:8px;display:flex;gap:6px;">
+          <button class="btn btn-sm" style="font-size:10px;" onclick="openFwAdvisor('${esc(f.name)}')">Ask AI ↗</button>
+          <button class="btn btn-sm btn-green" style="font-size:10px;" onclick="openScoreModal('${f.id}','${esc(f.name)}',${f.score})">Update Score</button>
+        </div>
+      </div>`;
+    }).join('') || '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No frameworks in this category.</div>';
+  }
+}
+
+function renderGapsPage() {
+  const sorted = [...gaps].sort((a, b) => riskOrder(a.risk_level) - riskOrder(b.risk_level));
+  const tbody = document.getElementById('gaps-tbody');
+  document.getElementById('gaps-sub').textContent = `${gaps.length} open gaps · sorted by risk`;
+  if (sorted.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text3);font-family:var(--font-mono);font-size:11px;padding:16px;">No gaps yet. Click "Add Gap" to record your first compliance gap.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = sorted.map(g => `
+    <tr>
+      <td style="color:var(--text1);font-family:var(--font-mono);font-size:11px;">${esc(g.control_id || '—')}</td>
+      <td><span class="tier-badge tier-${riskToTier(g.risk_level)}">${esc(g.framework)}</span></td>
+      <td>${esc(g.description)}</td>
+      <td><span class="risk-pill risk-${g.risk_level}">${g.risk_level.charAt(0).toUpperCase() + g.risk_level.slice(1)}</span></td>
+      <td><span class="status-dot" style="background:${statusDotColor(g.status)};"></span>${g.status}</td>
+      <td style="display:flex;gap:4px;">
+        <button class="btn btn-sm" onclick="askQuestion('Give me a step-by-step remediation plan for: ${esc(g.description)} (${esc(g.framework)} control ${esc(g.control_id || 'N/A')}). Include tools, timeline, and documentation requirements.')">Fix ↗</button>
+        <button class="btn btn-sm btn-red" onclick="closeGap('${g.id}')">✓</button>
+      </td>
+    </tr>`).join('');
+}
+
+function renderAlertsPage() {
+  const criticalGaps = gaps.filter(g => g.risk_level === 'critical');
+  const highGaps = gaps.filter(g => g.risk_level === 'high');
+  const alertsEl = document.getElementById('alerts-list');
+  const deadlinesEl = document.getElementById('deadlines-list');
+  const sub = document.getElementById('alerts-sub');
+
+  const totalAlerts = criticalGaps.length + highGaps.length;
+  sub.textContent = `${totalAlerts} active alert${totalAlerts !== 1 ? 's' : ''} · derived from open gaps`;
+  document.getElementById('alert-badge').textContent = totalAlerts;
+
+  if (totalAlerts === 0) {
+    alertsEl.innerHTML = '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No active alerts. Add critical or high-risk gaps to see alerts here.</div>';
+  } else {
+    const alerts = [
+      ...criticalGaps.map(g => ({ ...g, level: 'critical' })),
+      ...highGaps.map(g => ({ ...g, level: 'high' })),
+    ];
+    alertsEl.innerHTML = alerts.map(g => `
+      <div class="alert-item alert-${g.level === 'critical' ? 'critical' : 'warn'}">
+        <i class="ti ti-alert-${g.level === 'critical' ? 'octagon' : 'triangle'} alert-icon" style="color:var(--accent${g.level === 'critical' ? '5' : '4'});"></i>
+        <div class="alert-text">
+          <strong>${esc(g.framework)} — ${esc(g.description)}</strong><br>
+          Control: ${esc(g.control_id || 'N/A')} · Status: ${g.status}
+          <br><button class="btn btn-sm" style="margin-top:6px;" onclick="askQuestion('Give me an immediate remediation plan for: ${esc(g.description)} (${esc(g.framework)}). What are the fastest actions I can take to reduce legal and compliance risk?')">Get Remediation Plan ↗</button>
+        </div>
+      </div>`).join('');
+  }
+
+  // Deadlines
+  const withDue = gaps.filter(g => g.due_date).sort((a, b) => new Date(a.due_date) - new Date(b.due_date)).slice(0, 7);
+  if (withDue.length === 0) {
+    deadlinesEl.innerHTML = '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No upcoming deadlines. Set due dates on gaps to track them here.</div>';
+  } else {
+    deadlinesEl.innerHTML = withDue.map(g => {
+      const d = new Date(g.due_date);
+      const now = new Date();
+      const daysLeft = Math.ceil((d - now) / 86400000);
+      const color = daysLeft < 7 ? 'var(--accent5)' : daysLeft < 30 ? 'var(--accent4)' : 'var(--accent3)';
+      const dotColor = daysLeft < 7 ? 'dot-red' : daysLeft < 30 ? 'dot-yellow' : 'dot-green';
+      return `<div class="reporting-row"><span class="status-dot ${dotColor}"></span><span style="flex:1;color:var(--text2);font-size:12px;">${esc(g.description)}</span><span style="font-family:var(--font-mono);font-size:11px;color:${color};">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></div>`;
+    }).join('');
+  }
+}
+
+function renderReportingPage() {
+  const avg = cat => {
+    const fws = frameworks.filter(f => f.category === cat && f.score > 0);
+    return fws.length ? Math.round(fws.reduce((a, f) => a + f.score, 0) / fws.length) : 0;
+  };
+  const dodAvg = avg('dod'), exportAvg = avg('export'), federalAvg = avg('federal_it'), otherAvg = avg('additional');
+  document.getElementById('rep-dod').textContent = dodAvg ? dodAvg + '%' : '—';
+  document.getElementById('rep-dod').style.color = scoreColor(dodAvg);
+  document.getElementById('rep-export').textContent = exportAvg ? exportAvg + '%' : '—';
+  document.getElementById('rep-export').style.color = scoreColor(exportAvg);
+  document.getElementById('rep-federal').textContent = federalAvg ? federalAvg + '%' : '—';
+  document.getElementById('rep-federal').style.color = scoreColor(federalAvg);
+  document.getElementById('rep-other').textContent = otherAvg ? otherAvg + '%' : '—';
+  document.getElementById('rep-other').style.color = scoreColor(otherAvg);
+
+  const cats = [
+    { label: 'DoD / Defense', key: 'dod', score: dodAvg },
+    { label: 'Federal IT Security', key: 'federal_it', score: federalAvg },
+    { label: 'Export Controls & CUI', key: 'export', score: exportAvg },
+    { label: 'Additional Frameworks', key: 'additional', score: otherAvg },
+  ];
+  document.getElementById('category-breakdown').innerHTML = cats.map(c => `
+    <div class="progress-row">
+      <div class="progress-label"><span>${c.label}</span><span>${c.score ? c.score + '%' : 'Not scored'}</span></div>
+      <div class="progress-track"><div class="progress-fill" style="width:${c.score}%;background:${scoreColor(c.score)};"></div></div>
+    </div>`).join('');
+}
+
+function renderTeamPage() {
+  document.getElementById('team-sub').textContent = `${members.length} member${members.length !== 1 ? 's' : ''} · ${org?.name || ''}`;
+  if (!isAdmin()) document.getElementById('invite-btn').style.display = 'none';
+
+  const membersEl = document.getElementById('members-list');
+  membersEl.innerHTML = members.map(m => {
+    const initials = (m.full_name || m.id.slice(0, 2)).slice(0, 2).toUpperCase();
+    return `<div class="member-row">
+      <div class="member-avatar">${initials}</div>
+      <div style="flex:1;">
+        <div class="member-name">${esc(m.full_name || 'Unknown')}</div>
+        <div class="member-email">${m.id === user.id ? '(you)' : ''}</div>
+      </div>
+      <span class="role-badge role-${m.role || 'member'}">${m.role || 'member'}</span>
+    </div>`;
+  }).join('') || '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No members found.</div>';
+
+  const invEl = document.getElementById('invitations-list');
+  invEl.innerHTML = invitations.length === 0
+    ? '<div style="color:var(--text3);font-size:12px;font-family:var(--font-mono);">No pending invites.</div>'
+    : invitations.map(inv => `
+      <div class="member-row">
+        <div class="member-avatar" style="background:rgba(124,58,237,0.2);color:#a78bfa;"><i class="ti ti-mail" style="font-size:14px;"></i></div>
+        <div style="flex:1;">
+          <div class="member-name">${esc(inv.email)}</div>
+          <div class="member-email">Expires ${new Date(inv.expires_at).toLocaleDateString()}</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span class="role-badge role-${inv.role}">${inv.role}</span>
+          <button class="btn btn-sm" onclick="copyInviteLink('${inv.token}','${esc(inv.email)}')">Copy Link</button>
+        </div>
+      </div>`).join('');
+}
+
+function renderSettingsPage() {
+  document.getElementById('s-org-name').textContent = org?.name || '—';
+  document.getElementById('s-org-plan').textContent = org?.plan || 'starter';
+  document.getElementById('s-plan-badge').textContent = org?.plan || 'starter';
+  document.getElementById('s-org-id').textContent = org?.id || '—';
+  document.getElementById('s-user-name').textContent = profile?.full_name || '—';
+  document.getElementById('s-user-email').textContent = user?.email || '—';
+  document.getElementById('s-user-role').textContent = profile?.role || '—';
+  document.getElementById('s-role-badge').textContent = profile?.role || 'member';
+  document.getElementById('s-edge-url').textContent = `${cfg.supabaseUrl}/functions/v1/chat`;
+}
+
+// ====================================================
+// Chat
+// ====================================================
+function initChat() {
+  const msgs = document.getElementById('chat-messages');
+  const name = profile?.full_name?.split(' ')[0] || 'there';
+  msgs.innerHTML = `
+    <div class="msg">
+      <div class="msg-avatar ai">G</div>
+      <div>
+        <div class="msg-bubble">
+          <div class="framework-tag">GovGRC AI · All Frameworks</div>
+          Welcome, ${esc(name)}. I'm your AI compliance advisor with expertise across all federal contractor frameworks — CMMC, NIST 800-171, DFARS, FISMA, FedRAMP, ITAR/EAR, CUI, FAR Part 52, Section 508, and more.<br><br>
+          Your organization <strong>${esc(org?.name || '')}</strong> has <strong>${frameworks.length} frameworks</strong> configured and <strong>${gaps.length} open gaps</strong>. What would you like to work on?
+        </div>
+        <div class="msg-meta">GovGRC AI · Just now</div>
+      </div>
+    </div>`;
+}
+
+async function sendChat() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text || aiLoading) return;
+  const fw = document.getElementById('fw-selector').value;
+
+  addMessage(text, true);
+  input.value = '';
+  aiLoading = true;
+  addThinking();
+
+  chatHistory.push({ role: 'user', content: text });
+
+  // Save user message to Supabase
+  if (org) sb.from('chat_messages').insert({ org_id: org.id, user_id: user.id, role: 'user', content: text, framework: fw });
+
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const resp = await fetch(`${cfg.supabaseUrl}/functions/v1/chat`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ message: text, framework: fw, history: chatHistory.slice(-8) }),
+    });
+
+    const json = await resp.json();
+    removeThinking();
+    aiLoading = false;
+
+    if (json.error) throw new Error(json.error);
+
+    const formatted = markdownToHtml(json.response);
+    addMessage(formatted, false, fw === 'All Frameworks' ? 'GovGRC AI · All Frameworks' : fw);
+    chatHistory.push({ role: 'assistant', content: json.response });
+
+    if (org) sb.from('chat_messages').insert({ org_id: org.id, user_id: user.id, role: 'assistant', content: json.response, framework: fw });
+
+  } catch (err) {
+    removeThinking();
+    aiLoading = false;
+    addMessage(
+      `<span style="color:var(--accent5)">⚠ AI Error: ${esc(err.message)}</span><br><span style="color:var(--text3);font-size:11px;">Check that the Supabase Edge Function is deployed and ANTHROPIC_API_KEY is set. See README.md.</span>`,
+      false, 'Error'
+    );
+  }
+}
+
+function markdownToHtml(text) {
+  return text
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')  // escape first
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/\n#{1,3} (.*)/g, '<br><strong>$1</strong>')
+    .replace(/\n• /g, '<br>• ')
+    .replace(/\n- /g, '<br>• ')
+    .replace(/\n(\d+\. )/g, '<br>$1')
+    .replace(/\n\n/g, '<br><br>')
+    .replace(/\n/g, '<br>');
+}
+
+function addMessage(text, isUser, fw) {
+  const msgs = document.getElementById('chat-messages');
+  const initials = isUser ? (profile?.full_name?.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || 'ME') : 'G';
+  const div = document.createElement('div');
+  div.className = 'msg' + (isUser ? ' user' : '');
+  const tag = fw && !isUser ? `<div class="framework-tag">${esc(fw)}</div>` : '';
+  div.innerHTML = `
+    <div class="msg-avatar ${isUser ? 'user-av' : 'ai'}">${initials}</div>
+    <div>
+      <div class="msg-bubble">${tag}${text}</div>
+      <div class="msg-meta">${isUser ? 'You' : 'GovGRC AI'} · Just now</div>
+    </div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function addThinking() {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg'; div.id = 'thinking';
+  div.innerHTML = `<div class="msg-avatar ai">G</div><div class="msg-bubble thinking"><span></span><span></span><span></span></div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function removeThinking() { document.getElementById('thinking')?.remove(); }
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+}
+
+function askQuestion(q) {
+  showPage('assistant');
+  document.getElementById('chat-input').value = q;
+  setTimeout(sendChat, 50);
+}
+
+function setFw(fw) {
+  const sel = document.getElementById('fw-selector');
+  for (let i = 0; i < sel.options.length; i++) {
+    if (sel.options[i].text === fw) { sel.selectedIndex = i; break; }
+  }
+}
+
+function changeFw() {
+  const fw = document.getElementById('fw-selector').value;
+  const chipData = {
+    'CMMC 2.0': ['CMMC level determination','C3PAO audit prep','SPRS score calculation','Subcontractor flow-down','CMMC scoping guide'],
+    'NIST 800-171': ['Calculate SPRS score','Top 800-171 gaps','SSP writing guide','POA&M template','800-171 vs 800-53'],
+    'DFARS': ['72-hour incident reporting','DIBNet setup','CDI identification','Subcontract flow-down','Cloud under DFARS'],
+    'ITAR / EAR': ['Deemed export rules','Technology Control Plan','USML classification','DDTC registration','Export license types'],
+    'CUI Program': ['CUI marking guide','CUI vs FCI difference','CUI destruction rules','Build CUI program','Sharing CUI rules'],
+    'FISMA / RMF': ['RMF 7 steps','Getting an ATO','FISMA for contractors','Categorization guide','CDM requirements'],
+    'FedRAMP': ['FedRAMP authorization path','SSP requirements','ConMon obligations','FedRAMP 20x update','3PAO selection'],
+    'Section 508': ['WCAG 2.1 requirements','VPAT completion guide','Testing methodology','508 exceptions','Procurement clauses'],
+  };
+  const chips = document.getElementById('quick-chips');
+  if (chipData[fw]) {
+    chips.innerHTML = chipData[fw].map(c => `<div class="chip" onclick="askQuestion('${c} — give me a detailed explanation and action items specific to ${fw}')">${c}</div>`).join('');
+  }
+}
+
+function openFwAdvisor(fwName) {
+  setFw(fwName);
+  showPage('assistant');
+  askQuestion(`Give me a comprehensive compliance overview for ${fwName}. What are the top requirements, common gaps organizations miss, and the most important actions we should take right now?`);
+}
+
+// ====================================================
+// Actions
+// ====================================================
+async function addGap() {
+  const control = document.getElementById('gap-control').value.trim();
+  const framework = document.getElementById('gap-framework').value;
+  const description = document.getElementById('gap-desc').value.trim();
+  const risk_level = document.getElementById('gap-risk').value;
+  const due_date = document.getElementById('gap-due').value || null;
+
+  if (!description) { showToast('Gap description is required', 'error'); return; }
+
+  const { data, error } = await sb.from('gaps').insert({
+    org_id: org.id, control_id: control, framework, description, risk_level, status: 'open', due_date,
+  }).select().single();
+
+  if (error) { showToast('Error: ' + error.message, 'error'); return; }
+
+  gaps.unshift(data);
+  closeModal('add-gap-modal');
+  renderGapsPage(); renderDashboard(); renderAlertsPage();
+  showToast('Gap added successfully', 'success');
+}
+
+async function closeGap(gapId) {
+  const { error } = await sb.from('gaps').update({ status: 'closed' }).eq('id', gapId);
+  if (error) { showToast('Error: ' + error.message, 'error'); return; }
+  gaps = gaps.filter(g => g.id !== gapId);
+  renderGapsPage(); renderDashboard(); renderAlertsPage();
+  showToast('Gap marked as closed', 'success');
+}
+
+function openScoreModal(fwId, fwName, currentScore) {
+  if (!isAdmin() && profile?.role !== 'editor') { showToast('Only admins and editors can update scores', 'error'); return; }
+  document.getElementById('score-fw-id').value = fwId;
+  document.getElementById('score-fw-label').textContent = fwName;
+  document.getElementById('score-range').value = currentScore;
+  document.getElementById('score-display').textContent = currentScore + '%';
+  openModal('score-modal');
+}
+
+async function saveScore() {
+  const fwId = document.getElementById('score-fw-id').value;
+  const score = parseInt(document.getElementById('score-range').value);
+  const { error } = await sb.from('frameworks').update({ score }).eq('id', fwId);
+  if (error) { showToast('Error: ' + error.message, 'error'); return; }
+  const fw = frameworks.find(f => f.id === fwId);
+  if (fw) fw.score = score;
+  closeModal('score-modal');
+  renderFrameworksPage(); renderDashboard(); renderReportingPage();
+  showToast('Score updated', 'success');
+}
+
+async function sendInvite() {
+  const email = document.getElementById('invite-email').value.trim();
+  const role = document.getElementById('invite-role').value;
+  if (!email) { showToast('Email is required', 'error'); return; }
+
+  const { data, error } = await sb.from('invitations').insert({
+    org_id: org.id, invited_by: user.id, email, role,
+  }).select().single();
+
+  if (error) { showToast('Error: ' + error.message, 'error'); return; }
+
+  invitations.push(data);
+  closeModal('invite-modal');
+  renderTeamPage();
+  copyInviteLink(data.token, email);
+  showToast(`Invite link copied for ${email}`, 'success');
+}
+
+function copyInviteLink(token, email) {
+  const base = window.location.href.replace('app.html', '').replace(/\/[^/]*$/, '/');
+  const url = `${window.location.origin}${window.location.pathname.replace('app.html', '')}index.html?invite=${token}&email=${encodeURIComponent(email)}`;
+  navigator.clipboard.writeText(url).then(() => showToast('Invite link copied to clipboard', 'success')).catch(() => showToast('Copy failed — open console for link', 'error'));
+  console.log('Invite link:', url);
+}
+
+async function doLogout() {
+  await sb.auth.signOut();
+  window.location = 'index.html';
+}
+
+async function generateBoardReport() {
+  const avgScore = frameworks.length ? Math.round(frameworks.reduce((a, f) => a + f.score, 0) / frameworks.length) : 0;
+  const prompt = `Generate an executive summary compliance report for ${org?.name || 'our organization'} suitable for a board of directors. Current state: overall compliance score ${avgScore}%, ${gaps.length} open gaps (${gaps.filter(g=>g.risk_level==='critical').length} critical), ${frameworks.length} frameworks monitored. Cover: overall compliance posture, critical gaps, recommended budget priorities, and 90-day remediation roadmap.`;
+  askQuestion(prompt);
+}
+
+async function checkAiStatus() {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    const resp = await fetch(`${cfg.supabaseUrl}/functions/v1/chat`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'ping', framework: 'All Frameworks' }),
+    });
+    const json = await resp.json();
+    const el = document.getElementById('ai-status');
+    if (json.error) { el.textContent = '⚠ Config needed'; el.style.background = 'rgba(239,68,68,0.15)'; el.style.color = '#fca5a5'; el.style.borderColor = 'rgba(239,68,68,0.3)'; }
+    else { el.textContent = '● Connected'; }
+  } catch {
+    const el = document.getElementById('ai-status');
+    el.textContent = '✕ Not deployed'; el.style.background = 'rgba(239,68,68,0.15)'; el.style.color = '#fca5a5'; el.style.borderColor = 'rgba(239,68,68,0.3)';
+  }
+}
+
+// ====================================================
+// Navigation
+// ====================================================
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + id)?.classList.add('active');
+  const map = { dashboard: 0, frameworks: 1, assistant: 2, gaps: 3, docs: 4, alerts: 5, reporting: 6 };
+  const items = document.querySelectorAll('.nav-item');
+  if (map[id] !== undefined) items[map[id]]?.classList.add('active');
+}
+
+function showAddGapModal() { openModal('add-gap-modal'); }
+
+// ====================================================
+// Modal helpers
+// ====================================================
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m => {
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+});
+
+// ====================================================
+// Toast
+// ====================================================
+let toastTimeout;
+function showToast(msg, type = 'success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `show ${type}`;
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => t.className = '', 3000);
+}
+
+// ====================================================
+// Helpers
+// ====================================================
+function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+function scoreColor(s) {
+  if (s >= 85) return 'var(--accent3)';
+  if (s >= 60) return 'var(--accent4)';
+  if (s > 0) return 'var(--accent5)';
+  return 'var(--text3)';
+}
+
+function riskOrder(r) { return { critical: 0, high: 1, medium: 2, low: 3 }[r] ?? 4; }
+function riskDotColor(r) { return { critical: 'var(--accent5)', high: 'var(--accent4)', medium: 'var(--accent)', low: 'var(--accent3)' }[r] || 'var(--text3)'; }
+function riskToTier(r) { return { critical: 'critical', high: 'high', medium: 'medium', low: 'standard' }[r] || 'standard'; }
+function statusDotColor(s) { return { open: 'var(--accent5)', in_progress: 'var(--accent4)', remediation: 'var(--accent)', closed: 'var(--accent3)' }[s] || 'var(--text3)'; }
+
+// Start
+init();
+</script>
+</body>
+</html>
